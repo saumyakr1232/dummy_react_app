@@ -1,0 +1,20 @@
+# Pods are ephemeral — they come and go, each with a new IP. A Service gives them
+# one stable internal address and load-balances across whichever pods currently
+# carry the matching label. The Ingress talks to this Service, never to pods
+# directly.
+#
+# type: ClusterIP means "only reachable from inside the cluster" — exactly right,
+# because the Ingress controller (also inside the cluster) is what exposes us to
+# the internet.
+apiVersion: v1
+kind: Service
+metadata:
+  name: react-app
+  namespace: react-app
+spec:
+  type: ClusterIP
+  selector:
+    app: react-app # route to any pod with this label
+  ports:
+    - port: 80 # the port the Service listens on
+      targetPort: 80 # the port on the pod/container to forward to

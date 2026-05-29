@@ -1,0 +1,50 @@
+# A Deployment declares "I want N identical copies (Pods) of this container
+# running, and keep them running." If a Pod crashes or a node dies, the
+# Deployment recreates it. This is the core self-healing unit in Kubernetes.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: react-app
+  namespace: react-app
+  labels:
+    app: react-app
+spec:
+  replicas: 2 # two copies → survives one pod/node dying, and load is spread
+  selector:
+    matchLabels:
+      app: react-app # this Deployment manages Pods carrying this label
+  template:
+    metadata:
+      labels:
+        app: react-app # ...and it stamps that same label onto the Pods it creates
+    spec:
+      containers:
+        - name: react-app
+          # IMPORTANT: replace reactaksacr8kz5s.azurecr.io with your registry hostname
+          # (the acr_login_server Terraform output). See DEPLOY.md step 5.
+          image: reactaksacr8kz5s.azurecr.io/react-app:1.0.0
+          ports:
+            - containerPort: 80
+          # Resource requests/limits let the scheduler pack pods sanely and stop
+          # one pod from starving the node. Tiny here because nginx is cheap.
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          # Readiness: don't send traffic to this pod until it answers /healthz.
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 80
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          # Liveness: if /healthz stops answering, restart the pod.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 15
