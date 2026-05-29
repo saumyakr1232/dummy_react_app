@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "port": 5173
+    },
+    {
+      "name": "ogdatagrid-demo",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "/Users/saumya/Projects/OGDataGrid", "run", "dev"],
+      "port": 5173
+    }
+  ]
+}
