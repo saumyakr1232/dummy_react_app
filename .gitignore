@@ -12,6 +12,17 @@ dist
 dist-ssr
 *.local
 
+# Env files (keep .env.example committed)
+.env
+.env.*
+!.env.example
+server/.env
+
+# Python backend
+server/.venv
+__pycache__/
+*.pyc
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
