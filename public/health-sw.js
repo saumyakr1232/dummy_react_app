@@ -15,7 +15,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  if (url.pathname === '/api/health') {
+  if (url.pathname === '/ui/health') {
     const healthData = JSON.stringify({
       status: 'healthy',
       app: 'react-app',

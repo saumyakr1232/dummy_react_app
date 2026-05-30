@@ -1,0 +1,5 @@
+{
+  "displayName": "ShortAccessToken-10m",
+  "isOrganizationDefault": false,
+  "definition": ["{\"TokenLifetimePolicy\":{\"Version\":1,\"AccessTokenLifetime\":\"00:10:00\"}}"]
+}

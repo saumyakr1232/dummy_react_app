@@ -29,6 +29,17 @@ ALLOWED_ORIGINS = [
     if o.strip()
 ]
 
+# --- Application Performance Monitoring (Azure Monitor / App Insights) ---
+# The Azure Monitor OpenTelemetry distro auto-instruments FastAPI (incoming
+# request timings, status codes, exceptions) plus outgoing HTTP and logs, and
+# ships them to Application Insights. MUST run before `FastAPI()` is created so
+# the instrumentation can wrap the app. It's a no-op when the connection string
+# is absent (local dev), mirroring the frontend's "disabled if unset" behaviour.
+if os.environ.get("APPLICATIONINSIGHTS_CONNECTION_STRING"):
+    from azure.monitor.opentelemetry import configure_azure_monitor
+
+    configure_azure_monitor()  # reads APPLICATIONINSIGHTS_CONNECTION_STRING
+
 app = FastAPI(title="Azure SSO Demo API", version="1.0.0")
 
 app.add_middleware(
@@ -37,6 +48,9 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Let the browser read the challenge header so the SPA can decide whether a
+    # 401 is a recoverable token expiry (retry) or a hard rejection (surface).
+    expose_headers=["WWW-Authenticate"],
 )
 
 

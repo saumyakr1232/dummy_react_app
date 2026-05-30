@@ -11,13 +11,13 @@ variable "prefix" {
 variable "location" {
   description = "Azure region to deploy into (e.g. eastus, westeurope, centralindia)."
   type        = string
-  default     = "eastus"
+  default     = "centralindia"
 }
 
 variable "node_count" {
   description = "Number of VMs in the AKS default node pool. 2 is plenty for learning."
   type        = number
-  default     = 2
+  default     = 1
 }
 
 variable "node_vm_size" {

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAuthToken } from '../hooks/useAuthToken'
 import { getGroupsFromAccount, hasGroupsOverage } from '../auth/roles'
 
@@ -15,7 +15,19 @@ function decodeJwt(token) {
 
 function fmtTime(epoch) {
   if (!epoch) return '—'
-  return new Date(epoch * 1000).toLocaleString()
+  return (
+    new Date(epoch * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST'
+  )
+}
+
+// Human "mm:ss remaining" until an epoch (seconds). Negative -> expired.
+function fmtCountdown(epoch, nowMs) {
+  if (!epoch) return '—'
+  const secs = Math.round(epoch - nowMs / 1000)
+  if (secs <= 0) return 'EXPIRÉ'
+  const m = Math.floor(secs / 60)
+  const s = secs % 60
+  return `${m}m ${String(s).padStart(2, '0')}s`
 }
 
 function Claim({ name, value, note }) {
@@ -39,9 +51,17 @@ export default function TokenInspector() {
   const [accessToken, setAccessToken] = useState(null)
   const [decodedAccess, setDecodedAccess] = useState(null)
   const [refreshNote, setRefreshNote] = useState(null)
+  const [refreshCount, setRefreshCount] = useState(0)
+  const [now, setNow] = useState(Date.now())
 
   const idClaims = account?.idTokenClaims ?? {}
   const groups = getGroupsFromAccount(account)
+
+  // Tick once a second so the expiry countdowns stay live.
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [])
 
   async function loadAccessToken() {
     const token = await getToken()
@@ -49,14 +69,21 @@ export default function TokenInspector() {
     setDecodedAccess(decodeJwt(token))
   }
 
-  async function forceSilentRefresh() {
-    // acquireTokenSilent uses MSAL's cached refresh token under the hood.
-    const token = await getToken()
+  // forceRefresh=false: returns the cached token if still valid (no network).
+  // forceRefresh=true: bypasses the cache and uses the refresh token to fetch a
+  // new access token from Entra — watch the Network tab for the /token call.
+  async function refresh(forceRefresh) {
+    const before = decodedAccess?.exp
+    const token = await getToken({ forceRefresh })
     const decoded = decodeJwt(token)
     setAccessToken(token)
     setDecodedAccess(decoded)
+    setRefreshCount((c) => c + 1)
+    const changed = before && decoded?.exp && decoded.exp !== before
     setRefreshNote(
-      `Jeton renouvelé silencieusement. Nouvelle expiration : ${fmtTime(decoded?.exp)}`,
+      forceRefresh
+        ? `forceRefresh=true → appel réseau au refresh token. Nouvelle expiration : ${fmtTime(decoded?.exp)} (${changed ? 'le jeton a changé ✓' : 'inchangé'})`
+        : `acquireTokenSilent (cache) → ${changed ? 'jeton renouvelé' : 'jeton du cache réutilisé (toujours valide)'}. Expiration : ${fmtTime(decoded?.exp)}`,
     )
   }
 
@@ -130,7 +157,13 @@ export default function TokenInspector() {
               <Claim name="aud" value={decodedAccess.aud} note="Audience = l'API" />
               <Claim name="scp" value={decodedAccess.scp} note="Scopes accordés" />
               <Claim name="roles/groups" value={(decodedAccess.groups || []).join(', ')} note="Pour l'autorisation côté API" />
-              <Claim name="exp" value={fmtTime(decodedAccess.exp)} note="Expire le" />
+              <Claim name="iat" value={fmtTime(decodedAccess.iat)} note="Émis le" />
+              <Claim name="expt" value={fmtTime(decodedAccess.exp)} note="Expire le" />
+              <Claim
+                name="⏳ expire dans"
+                value={fmtCountdown(decodedAccess.exp, now)}
+                note="MSAL renouvelle automatiquement dans les ~5 dernières minutes"
+              />
             </tbody>
           </table>
         )}
@@ -146,19 +179,33 @@ export default function TokenInspector() {
 
       {/* REFRESH TOKEN */}
       <div className="card">
-        <h2 style={{ marginTop: 0 }}>4. Refresh Token (renouvellement silencieux)</h2>
+        <h2 style={{ marginTop: 0 }}>4. Refresh Token (renouvellement)</h2>
         <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-          Dans une SPA navigateur, MSAL stocke le <em>refresh token</em> dans son cache
-          (<code>localStorage</code>) et ne l'expose jamais au code applicatif. Quand
-          l'access token expire, <code>acquireTokenSilent</code> l'utilise automatiquement
-          pour en obtenir un nouveau — sans réafficher l'écran de connexion.
+          Dans une SPA, MSAL stocke le <em>refresh token</em> dans son cache
+          (<code>localStorage</code>) et ne l'expose jamais au code. Comparez les deux
+          modes ci-dessous (ouvrez l'onglet <strong>Réseau</strong> pour voir l'appel{' '}
+          <code>/token</code> au second bouton) :
         </p>
-        <button className="btn-secondary" onClick={forceSilentRefresh}>
-          Forcer un renouvellement silencieux
-        </button>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <button className="btn-secondary" onClick={() => refresh(false)} disabled={!accessToken}>
+            acquireTokenSilent (cache)
+          </button>
+          <button className="btn-primary" onClick={() => refresh(true)} disabled={!accessToken}>
+            forceRefresh: true (réseau)
+          </button>
+        </div>
+        <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>
+          Renouvellements déclenchés : {refreshCount}
+        </p>
         {refreshNote && (
-          <div className="observe-box" style={{ marginTop: '1rem' }}>{refreshNote}</div>
+          <div className="observe-box" style={{ marginTop: '0.5rem' }}>{refreshNote}</div>
         )}
+        <div className="observe-box" style={{ marginTop: '1rem' }}>
+          <strong>Durées de vie Entra ID :</strong> access token 60–90 min (min 10 min via
+          une <em>Configurable Token Lifetime policy</em>) ; refresh token d'une SPA plafonné
+          à <strong>24 h</strong> et non réductible. Le bouton <code>forceRefresh</code>
+          permet d'observer le flux sans attendre.
+        </div>
       </div>
     </div>
   )

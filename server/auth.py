@@ -45,6 +45,30 @@ _JWKS_TTL_SECONDS = 3600
 # auto_error=False so a missing header yields our own 401 (not HTTPBearer's 403).
 bearer_scheme = HTTPBearer(auto_error=False)
 
+# RFC 6750 §3: a stable phrase clients can detect to decide whether a 401 is
+# worth retrying after a token refresh. Only expiry is treated as recoverable —
+# audience/issuer/signature failures are configuration bugs that a refresh will
+# not fix, so they are surfaced immediately.
+EXPIRED_DESCRIPTION = "The access token has expired"
+
+
+def _www_authenticate(error: Optional[str] = None, description: Optional[str] = None) -> str:
+    """Build an RFC 6750 WWW-Authenticate header value."""
+    params = []
+    if error:
+        params.append(f'error="{error}"')
+    if description:
+        params.append(f'error_description="{description.replace(chr(34), chr(39))}"')
+    return "Bearer " + ", ".join(params) if params else "Bearer"
+
+
+def _invalid_token(detail: str, description: Optional[str] = None) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail=detail,
+        headers={"WWW-Authenticate": _www_authenticate("invalid_token", description or detail)},
+    )
+
 
 async def _fetch_jwks() -> dict:
     """Fetch the JWKS, keyed by `kid`, from the tenant's OIDC metadata."""
@@ -82,10 +106,7 @@ async def _get_signing_key(kid: str):
     # Cache stale, empty, or this kid is unknown -> refresh once.
     keys = await _fetch_jwks()
     if kid not in keys:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token signed with an unknown key (kid not found in JWKS).",
-        )
+        raise _invalid_token("Token signed with an unknown key (kid not found in JWKS).")
     return keys[kid]
 
 
@@ -103,17 +124,11 @@ async def verify_token(
     try:
         header = jwt.get_unverified_header(token)
     except jwt.PyJWTError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Malformed token header: {exc}",
-        )
+        raise _invalid_token(f"Malformed token header: {exc}")
 
     kid = header.get("kid")
     if not kid:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token header missing 'kid'.",
-        )
+        raise _invalid_token("Token header missing 'kid'.")
 
     signing_key = await _get_signing_key(kid)
 
@@ -128,25 +143,15 @@ async def verify_token(
             options={"verify_iss": False},
         )
     except jwt.ExpiredSignatureError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has expired."
-        )
+        # Recoverable: the client can refresh the token and retry.
+        raise _invalid_token("Token has expired.", description=EXPIRED_DESCRIPTION)
     except jwt.InvalidAudienceError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token audience does not match API_AUDIENCE.",
-        )
+        raise _invalid_token("Token audience does not match API_AUDIENCE.")
     except jwt.PyJWTError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Token validation failed: {exc}",
-        )
+        raise _invalid_token(f"Token validation failed: {exc}")
 
     if claims.get("iss") not in VALID_ISSUERS:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Token issuer is not trusted: {claims.get('iss')}",
-        )
+        raise _invalid_token(f"Token issuer is not trusted: {claims.get('iss')}")
 
     return claims
 
@@ -157,19 +162,32 @@ def require_group(group_id: str):
     async def _checker(claims: dict = Depends(verify_token)) -> dict:
         groups = claims.get("groups", [])
         if group_id not in groups:
-            # If the user is in too many groups Azure omits `groups` and sends
-            # `_claim_names`/`_claim_sources` instead (the "groups overage" case).
+            # 403 with insufficient_scope (RFC 6750): the token is valid but lacks
+            # the required authorization. Never retry-able — refreshing the token
+            # yields the same group membership.
             if "_claim_names" in claims:
+                # Too many groups for the token; Azure sends `_claim_names`/
+                # `_claim_sources` and expects a Microsoft Graph lookup instead.
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=(
                         "Groups overage: the token does not embed group ids. "
                         "Query Microsoft Graph for group membership instead."
                     ),
+                    headers={
+                        "WWW-Authenticate": _www_authenticate(
+                            "insufficient_scope", "Groups overage"
+                        )
+                    },
                 )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You are not a member of the required group.",
+                headers={
+                    "WWW-Authenticate": _www_authenticate(
+                        "insufficient_scope", "Missing required group membership"
+                    )
+                },
             )
         return claims
 

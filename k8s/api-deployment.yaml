@@ -1,0 +1,58 @@
+# Deployment for the FastAPI server. Mirrors the react-app Deployment, but runs
+# the Python/uvicorn image on port 8000 instead of nginx on 80, and pulls its
+# Entra ID config from a Secret (created in DEPLOY_API.md step 3) rather than
+# baking secrets into the image.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: azure-sso-api
+  namespace: react-app # same namespace as the frontend — one tidy folder
+  labels:
+    app: azure-sso-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: azure-sso-api
+  template:
+    metadata:
+      labels:
+        app: azure-sso-api
+    spec:
+      containers:
+        - name: azure-sso-api
+          # Same registry as the frontend (the acr_login_server Terraform output).
+          image: reactaksacr8kz5s.azurecr.io/azure-sso-api:1.1.0
+          ports:
+            - containerPort: 8000
+          # Non-secret tuning for the APM instrumentation. Exclude the health
+          # probe URL from tracing so the every-10s liveness/readiness checks
+          # don't flood App Insights (and your free ingestion quota) with noise.
+          env:
+            - name: OTEL_PYTHON_FASTAPI_EXCLUDED_URLS
+              value: "health"
+          # Every secret env var the app reads (see server/.env.example), including
+          # APPLICATIONINSIGHTS_CONNECTION_STRING. envFrom pulls them all in.
+          envFrom:
+            - secretRef:
+                name: azure-sso-api-env
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          # The app exposes GET /api/health (no auth) — perfect for probes.
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 15

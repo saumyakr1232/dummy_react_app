@@ -14,17 +14,44 @@ metadata:
     # Annotations tune controller-specific behaviour. SPAs serve everything from
     # "/", so we deliberately do NOT set a rewrite-target here — that would
     # mangle /assets/* requests and break the JS/CSS.
-    nginx.ingress.kubernetes.io/ssl-redirect: "false" # flip to true once you add TLS
+    # Force HTTP → HTTPS. MSAL (and service-worker registration) require a secure
+    # context, so we never want to serve the app over plain HTTP.
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    # Ask cert-manager to obtain a trusted Let's Encrypt cert for the host(s) in
+    # the tls block below, and write it into the named secret. A trusted cert is
+    # what lets the browser register the service worker (self-signed was blocked
+    # with an SSL error) and removes the "Not secure" warning entirely.
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
 spec:
   # Tells Kubernetes which controller should own this Ingress. The NGINX chart
   # registers an IngressClass literally named "nginx".
   ingressClassName: nginx
+  # cert-manager fills react-app-tls-le with the Let's Encrypt cert for the
+  # nip.io host. nip.io is wildcard DNS: 4.247.209.23.nip.io resolves to the
+  # ingress IP, giving us a real hostname (which Let's Encrypt requires — it
+  # won't issue for a bare IP) without buying a domain.
+  tls:
+    - hosts:
+        - 4.247.209.23.nip.io
+      secretName: react-app-tls-le
   rules:
-    # No `host:` field → this rule matches any hostname, so you can reach the app
-    # by the load balancer's raw IP. Add `host: app.example.com` once you own a
-    # domain and point its DNS at that IP.
-    - http:
+    # Host-scoped now: requests must arrive with Host: 4.247.209.23.nip.io (SNI),
+    # which is how the browser reaches us and how the trusted cert is matched.
+    - host: 4.247.209.23.nip.io
+      http:
         paths:
+          # More specific rule first: anything under /api goes to the FastAPI
+          # server. The server's routes are already prefixed with /api (e.g.
+          # /api/health, /api/admin/data), so NO rewrite is needed — we forward
+          # the path through unchanged.
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: azure-sso-api # the API Service (api-service.yaml)
+                port:
+                  number: 8000
+          # Everything else is the SPA.
           - path: /
             pathType: Prefix # match "/" and everything under it
             backend:

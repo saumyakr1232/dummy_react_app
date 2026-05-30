@@ -18,12 +18,15 @@ export function useAuthToken() {
   const account = accounts[0] ?? null
   const roles = useMemo(() => getRoles(account), [account])
 
-  const getToken = useCallback(async () => {
+  // forceRefresh: true bypasses MSAL's token cache and uses the refresh token
+  // to fetch a brand-new access token from Entra (a real network call).
+  const getToken = useCallback(async ({ forceRefresh = false } = {}) => {
     if (!account) throw new Error('Not signed in')
     try {
       const result = await instance.acquireTokenSilent({
         ...apiRequest,
         account,
+        forceRefresh,
       })
       return result.accessToken
     } catch (error) {

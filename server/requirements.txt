@@ -3,3 +3,6 @@ uvicorn[standard]==0.34.0
 pyjwt[crypto]==2.10.1
 httpx==0.28.1
 python-dotenv==1.0.1
+# APM: Azure Monitor OpenTelemetry distro — auto-instruments FastAPI requests,
+# outgoing HTTP, logs, and metrics, and ships them to Application Insights.
+azure-monitor-opentelemetry>=1.6.0,<2.0.0

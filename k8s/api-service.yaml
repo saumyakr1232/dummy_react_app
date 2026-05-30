@@ -1,0 +1,14 @@
+# Stable internal address for the API pods. The Ingress routes /api here; this
+# Service load-balances across whichever azure-sso-api pods are currently up.
+apiVersion: v1
+kind: Service
+metadata:
+  name: azure-sso-api
+  namespace: react-app
+spec:
+  type: ClusterIP # internal only — the Ingress is the public door
+  selector:
+    app: azure-sso-api # route to any pod with this label
+  ports:
+    - port: 8000 # Service port
+      targetPort: 8000 # container port

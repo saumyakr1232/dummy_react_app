@@ -1,0 +1,7 @@
+# Keep secrets and local junk out of the image we ship to ACR.
+.env
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+README.md
