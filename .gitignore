@@ -34,3 +34,17 @@ __pycache__/
 *.njsproj
 *.sln
 *.sw?
+# Terraform — never commit provider binaries or state (state can hold secrets).
+# The .tf files and .terraform.lock.hcl SHOULD be committed; everything else here is not.
+/terraform/.terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
